@@ -51,7 +51,7 @@ jobs:
           RUN = os.environ['RUN_ID']; REPO = os.environ['REPO']; GHTOK = os.environ['GHT']
           PAR = int(os.environ.get('PAR', '4'))
           batches = json.loads(base64.b64decode(D).decode('utf-8'))
-          out_lines = []; lock = threading.Lock()
+          out_lines = []; lock = threading.Lock(); STOP = threading.Event()
           def emit(s):
               print(s, flush=True)
               with lock: out_lines.append(s)
@@ -136,11 +136,15 @@ jobs:
           T0 = time.time()
           def task(item):
               bi, b = item
+              if STOP.is_set(): return False
               if time.time() - T0 > 520:
                   emit(f"LEG {LEG} DEADLINE {bi}/{len(batches)}"); return False
-              return runbatch(bi, b['u'], b['p'])
+              ok = runbatch(bi, b['u'], b['p'])
+              if ok: STOP.set()
+              return ok
           with ThreadPoolExecutor(max_workers=PAR) as ex:
               for ok in ex.map(task, list(enumerate(batches))):
                   if ok: break
+          if STOP.is_set(): time.sleep(2)
           put_result()
           PY
